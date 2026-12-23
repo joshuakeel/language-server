@@ -956,19 +956,98 @@ function getTSConfigFile(fileName: string) {
   return configFile;
 }
 
+/**
+ * Finds the project that includes a file among those a config references,
+ * directly or not. TypeScript does not check a file in a program that references
+ * the file's project, so a project's references are searched before it is.
+ */
+function findReferencedConfigFile(
+  configFile: string,
+  fileName: string,
+  seen = new Set([configFile]),
+): string | undefined {
+  for (const reference of getConfigFileInfo(configFile).references) {
+    if (seen.has(reference)) continue;
+    seen.add(reference);
+
+    const found = findReferencedConfigFile(reference, fileName, seen);
+    if (found) return found;
+    if (getConfigFileInfo(reference).hasFile(fileName)) return reference;
+  }
+}
+
+interface ConfigFileInfo {
+  references: string[];
+  hasFile(fileName: string): boolean;
+}
+
+function getConfigFileInfo(configFile: string): ConfigFileInfo {
+  // Cleared with the projects, when a config changes or a file comes or goes.
+  const cache = Project.getCache(path.dirname(configFile));
+  let infoCache = cache.get(getConfigFileInfo) as
+    Map<string, ConfigFileInfo> | undefined;
+  if (!infoCache) cache.set(getConfigFileInfo, (infoCache = new Map()));
+
+  let info = infoCache.get(configFile);
+  if (!info) {
+    const { config } = ts.readConfigFile(configFile, system.readFile);
+    let parsed: ts.ParsedCommandLine | undefined;
+    let files: Set<string> | undefined;
+    // Lists the project's files on disk, so only done when it is needed.
+    const parse = () =>
+      (parsed ||= ts.parseJsonConfigFileContent(
+        config,
+        system,
+        path.dirname(configFile),
+        undefined,
+        configFile,
+        undefined,
+        extraTSCompilerExtensions,
+      ));
+
+    info = {
+      references:
+        (config?.references && parse().projectReferences)?.map(
+          (reference: ts.ProjectReference) =>
+            ts.resolveProjectReferencePath(reference),
+        ) || [],
+      hasFile(fileName) {
+        files ||= new Set(config && parse().fileNames.map(getFileKey));
+        return files.has(getFileKey(fileName));
+      },
+    };
+    infoCache.set(configFile, info);
+  }
+
+  return info;
+}
+
+function getFileKey(fileName: string) {
+  return getCanonicalFileName(normalizePath(fileName));
+}
+
 export function getTSProject(docFsPath: string): TSProject {
+  let nearestConfigFile: string | undefined;
   let configFile: string | undefined;
   let markoScriptLang = ScriptLang.js;
 
   if (docFsPath) {
-    configFile = getTSConfigFile(docFsPath);
-    if (configFile?.endsWith("tsconfig.json")) {
-      markoScriptLang = ScriptLang.ts;
+    nearestConfigFile = getTSConfigFile(docFsPath);
+    if (nearestConfigFile) {
+      configFile =
+        findReferencedConfigFile(nearestConfigFile, docFsPath) ||
+        nearestConfigFile;
+      if (nearestConfigFile.endsWith("tsconfig.json")) {
+        markoScriptLang = ScriptLang.ts;
+      }
     }
   }
 
-  const basePath = (configFile && path.dirname(configFile)) || process.cwd();
-  const cache = Project.getCache(configFile && basePath);
+  // Always above the document, which a config that references lead to may not be.
+  const basePath =
+    (nearestConfigFile && path.dirname(nearestConfigFile)) || process.cwd();
+  const cache = Project.getCache(nearestConfigFile && basePath);
+  const cacheKey = `${basePath}\0${configFile || ""}`;
   let projectCache = cache.get(getTSProject) as
     Map<string, TSProject> | undefined;
   let cached: TSProject | undefined;
@@ -977,7 +1056,7 @@ export function getTSProject(docFsPath: string): TSProject {
   // cached with the Marko compiler cache.
   // This causes the cache to be properly cleared when files change.
   if (projectCache) {
-    cached = projectCache.get(basePath);
+    cached = projectCache.get(cacheKey);
     if (cached) return cached;
   } else {
     // Within the compiler cache we store a map
@@ -991,7 +1070,7 @@ export function getTSProject(docFsPath: string): TSProject {
       (configFile && ts.readConfigFile(configFile, system.readFile).config) ||
         defaultTSConfig,
       system,
-      basePath,
+      configFile ? path.dirname(configFile) : basePath,
       requiredTSCompilerOptions,
       configFile,
       undefined,
@@ -1024,7 +1103,7 @@ export function getTSProject(docFsPath: string): TSProject {
 
   const host: ts.LanguageServiceHost = patch(
     ts,
-    configFile,
+    nearestConfigFile,
     extractCache,
     resolutionCache,
     {
@@ -1056,6 +1135,13 @@ export function getTSProject(docFsPath: string): TSProject {
         return projectReferences;
       },
 
+      // Read a referenced project's source, as tsserver does, rather than its
+      // output, which may not be built and which a template does not have.
+      // @ts-expect-error Internal to TypeScript.
+      useSourceOfProjectReferenceRedirect() {
+        return true;
+      },
+
       resolveModuleNameLiterals(
         moduleLiterals,
         containingFile,
@@ -1064,11 +1150,18 @@ export function getTSProject(docFsPath: string): TSProject {
         _containingSourceFile,
         _reusedNames,
       ) {
+        // A referenced project's files resolve with its options, eg its `paths`.
+        const resolutionOptions = redirectedReference
+          ? {
+              ...redirectedReference.commandLine.options,
+              ...requiredTSCompilerOptions,
+            }
+          : options;
         return moduleLiterals.map((moduleLiteral) => {
           return ts.bundlerModuleNameResolver(
             moduleLiteral.text,
             containingFile,
-            options,
+            resolutionOptions,
             host,
             resolutionCache,
             redirectedReference,
@@ -1145,7 +1238,7 @@ export function getTSProject(docFsPath: string): TSProject {
     markoScriptLang,
   };
 
-  projectCache.set(basePath, tsProject);
+  projectCache.set(cacheKey, tsProject);
   return tsProject;
 }
 
