@@ -31,18 +31,39 @@ const greeting = `export interface Input {
 `;
 
 describe("a tsconfig with project references", () => {
-  it("skips references that are missing, broken or circular", async () => {
+  for (const [name, content] of Object.entries({
+    "that is missing": undefined,
+    "that cannot be parsed": "{ not json",
+    "with a null reference": { files: [], references: [null] },
+    "with references that are not a list": { files: [], references: false },
+  })) {
+    it(`skips a config ${name} beside the template's own`, async () => {
+      const dir = createProject({
+        "tsconfig.json": {
+          files: [],
+          references: [
+            {},
+            { path: "./tsconfig.broken.json" },
+            { path: "./tsconfig.app.json" },
+          ],
+        },
+        "tsconfig.broken.json": content,
+        "tsconfig.app.json": { include: ["src/**/*"], compilerOptions },
+        "src/greeting.marko": greeting,
+      });
+
+      const project = getTSProject(path.join(dir, "src/greeting.marko"));
+      assert.equal(project.host.getCompilationSettings().strict, true);
+      assert.deepEqual(await check(dir, "src/greeting.marko"), [2339]);
+    });
+  }
+
+  it("ends at a circular reference", () => {
     const dir = createProject({
       "tsconfig.json": {
         files: [],
-        references: [
-          { path: "./missing.json" },
-          { path: "./broken" },
-          {},
-          { path: "./tsconfig.app.json" },
-        ],
+        references: [{ path: "./tsconfig.app.json" }],
       },
-      "broken/tsconfig.json": "{ not json",
       "tsconfig.app.json": {
         include: ["src/**/*"],
         compilerOptions,
@@ -51,8 +72,30 @@ describe("a tsconfig with project references", () => {
       "src/greeting.marko": greeting,
     });
 
-    const codes = await check(dir, "src/greeting.marko");
-    assert.deepEqual(codes, [2339]);
+    // TypeScript does not allow these, nor check the templates in them.
+    const project = getTSProject(path.join(dir, "src/greeting.marko"));
+    assert.equal(project.host.getCompilationSettings().strict, true);
+  });
+
+  it("uses a config that has a null reference or is being edited", async () => {
+    const dir = createProject({
+      "tsconfig.json": {
+        files: [],
+        references: [{ path: "./tsconfig.a.json" }, { path: "./b.json" }],
+      },
+      "tsconfig.a.json": {
+        include: ["a"],
+        compilerOptions,
+        references: [null],
+      },
+      // Missing a comma.
+      "b.json": `{ "include": ["b"] "compilerOptions": { "strict": true } }`,
+      "a/greeting.marko": greeting,
+      "b/greeting.marko": greeting,
+    });
+
+    assert.deepEqual(await check(dir, "a/greeting.marko"), [2339]);
+    assert.deepEqual(await check(dir, "b/greeting.marko"), [2339]);
   });
 
   it("sees a config that changed and a file that was added", async () => {
@@ -113,6 +156,7 @@ function createProject(files: Record<string, unknown>) {
     "junction",
   );
   for (const [file, content] of Object.entries(files)) {
+    if (content === undefined) continue;
     const filename = path.join(dir, file);
     fs.mkdirSync(path.dirname(filename), { recursive: true });
     fs.writeFileSync(

@@ -990,7 +990,9 @@ function getConfigFileInfo(configFile: string): ConfigFileInfo {
 
   let info = infoCache.get(configFile);
   if (!info) {
-    const { config } = ts.readConfigFile(configFile, system.readFile);
+    const { config, error } = readTSConfig(configFile);
+    // One that cannot be read may seem to be empty, which includes every file.
+    const hasFiles = config && (!error || config.files || config.include);
     let parsed: ts.ParsedCommandLine | undefined;
     let files: Set<string> | undefined;
     // Lists the project's files on disk, so only done when it is needed.
@@ -1007,12 +1009,11 @@ function getConfigFileInfo(configFile: string): ConfigFileInfo {
 
     info = {
       references:
-        (config?.references && parse().projectReferences)?.map(
-          (reference: ts.ProjectReference) =>
-            ts.resolveProjectReferencePath(reference),
+        (config?.references ? parse().projectReferences : undefined)?.map(
+          (reference) => ts.resolveProjectReferencePath(reference),
         ) || [],
       hasFile(fileName) {
-        files ||= new Set(config && parse().fileNames.map(getFileKey));
+        files ||= new Set(hasFiles && parse().fileNames.map(getFileKey));
         return files.has(getFileKey(fileName));
       },
     };
@@ -1020,6 +1021,15 @@ function getConfigFileInfo(configFile: string): ConfigFileInfo {
   }
 
   return info;
+}
+
+function readTSConfig(configFile: string) {
+  const result = ts.readConfigFile(configFile, system.readFile);
+  // TypeScript throws when it parses a null reference.
+  if (Array.isArray(result.config?.references)) {
+    result.config.references = result.config.references.filter(Boolean);
+  }
+  return result;
 }
 
 function getFileKey(fileName: string) {
@@ -1067,8 +1077,7 @@ export function getTSProject(docFsPath: string): TSProject {
 
   const { fileNames, options, projectReferences } =
     ts.parseJsonConfigFileContent(
-      (configFile && ts.readConfigFile(configFile, system.readFile).config) ||
-        defaultTSConfig,
+      (configFile && readTSConfig(configFile).config) || defaultTSConfig,
       system,
       configFile ? path.dirname(configFile) : basePath,
       requiredTSCompilerOptions,
