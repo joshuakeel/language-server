@@ -992,7 +992,9 @@ function getConfigFileInfo(configFile: string): ConfigFileInfo {
   if (!info) {
     const { config, error } = readTSConfig(configFile);
     // One that cannot be read may seem to be empty, which includes every file.
-    const hasFiles = config && (!error || config.files || config.include);
+    const hasFiles =
+      config &&
+      (!error || Array.isArray(config.files) || Array.isArray(config.include));
     let parsed: ts.ParsedCommandLine | undefined;
     let files: Set<string> | undefined;
     // Lists the project's files on disk, so only done when it is needed.
@@ -1013,7 +1015,9 @@ function getConfigFileInfo(configFile: string): ConfigFileInfo {
           (reference) => ts.resolveProjectReferencePath(reference),
         ) || [],
       hasFile(fileName) {
-        files ||= new Set(hasFiles && parse().fileNames.map(getFileKey));
+        files ||= new Set(
+          hasFiles ? parse().fileNames.map(getFileKey) : undefined,
+        );
         return files.has(getFileKey(fileName));
       },
     };

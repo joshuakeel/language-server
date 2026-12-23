@@ -34,6 +34,7 @@ describe("a tsconfig with project references", () => {
   for (const [name, content] of Object.entries({
     "that is missing": undefined,
     "that cannot be parsed": "{ not json",
+    "with a broken include": `{ "include": false,`,
     "with a null reference": { files: [], references: [null] },
     "with references that are not a list": { files: [], references: false },
   })) {
