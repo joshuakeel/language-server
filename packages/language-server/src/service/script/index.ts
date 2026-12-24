@@ -57,6 +57,11 @@ export interface TSProject {
   markoScriptLang: ScriptLang;
 }
 
+interface ConfigFileInfo {
+  references: string[];
+  hasFile(fileName: string): boolean;
+}
+
 const extractCache = new Map<string, ExtractedSnapshot>();
 const snapshotCache = new Map<string, ts.IScriptSnapshot>();
 const insertModuleStatementLocCache = new WeakMap<Extracted, Location>();
@@ -974,11 +979,6 @@ function findReferencedConfigFile(
     if (found) return found;
     if (getConfigFileInfo(reference).hasFile(fileName)) return reference;
   }
-}
-
-interface ConfigFileInfo {
-  references: string[];
-  hasFile(fileName: string): boolean;
 }
 
 function getConfigFileInfo(configFile: string): ConfigFileInfo {
