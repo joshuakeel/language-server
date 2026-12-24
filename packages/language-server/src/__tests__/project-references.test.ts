@@ -60,7 +60,7 @@ describe("a tsconfig with project references", () => {
     });
   }
 
-  it("ends at a circular reference", () => {
+  it("does not loop forever on circular references", () => {
     const dir = createProject({
       "tsconfig.json": {
         files: [],
@@ -74,8 +74,10 @@ describe("a tsconfig with project references", () => {
       "src/greeting.marko": greeting,
     });
 
-    // TypeScript does not allow these, nor check the templates in them.
+    // Finding the project must end. Its diagnostics are not checked, since
+    // TypeScript does not support circular references and reports none here.
     const project = getTSProject(path.join(dir, "src/greeting.marko"));
+    // Only the app's config is strict.
     assert.equal(project.host.getCompilationSettings().strict, true);
   });
 
