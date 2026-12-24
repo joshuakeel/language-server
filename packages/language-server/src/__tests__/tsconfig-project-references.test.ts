@@ -174,10 +174,11 @@ function createProject(files: Record<string, unknown>) {
     fs.mkdtempSync(path.join(os.tmpdir(), "marko-project-references-")),
   );
   after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  // Marko and TypeScript are resolved from the project.
+  // The compiler and its types are resolved from the project.
+  fs.mkdirSync(path.join(dir, "node_modules"));
   fs.symlinkSync(
-    path.join(__dirname, "../../node_modules"),
-    path.join(dir, "node_modules"),
+    path.dirname(require.resolve("marko/package.json")),
+    path.join(dir, "node_modules/marko"),
     "junction",
   );
   for (const [file, content] of Object.entries(files)) {
