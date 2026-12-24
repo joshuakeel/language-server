@@ -81,35 +81,43 @@ describe("a tsconfig with project references", () => {
     assert.equal(project.host.getCompilationSettings().strict, true);
   });
 
-  it("uses a config that has a null reference or is being edited", async () => {
+  it("uses a config that has a null reference", async () => {
     const dir = createProject({
       "tsconfig.json": {
         files: [],
-        references: [{ path: "./tsconfig.a.json" }, { path: "./b.json" }],
+        references: [{ path: "./tsconfig.app.json" }],
       },
-      "tsconfig.a.json": {
-        include: ["a"],
+      "tsconfig.app.json": {
+        include: ["src/**/*"],
         compilerOptions,
         references: [null],
       },
-      // Missing a comma.
-      "b.json": `{ "include": ["b"] "compilerOptions": { "strict": true } }`,
-      "a/greeting.marko": greeting,
-      "b/greeting.marko": greeting,
+      "src/greeting.marko": greeting,
     });
 
-    assert.deepEqual(await check(dir, "a/greeting.marko"), [2339]);
-    assert.deepEqual(await check(dir, "b/greeting.marko"), [2339]);
+    assert.deepEqual(await check(dir, "src/greeting.marko"), [2339]);
   });
 
-  it("sees a config that changed and a file that was added", async () => {
+  it("uses a config that is missing a comma", async () => {
+    const dir = createProject({
+      "tsconfig.json": {
+        files: [],
+        references: [{ path: "./tsconfig.app.json" }],
+      },
+      "tsconfig.app.json": `{ "include": ["src/**/*"] "compilerOptions": { "strict": true } }`,
+      "src/greeting.marko": greeting,
+    });
+
+    assert.deepEqual(await check(dir, "src/greeting.marko"), [2339]);
+  });
+
+  it("sees a config that changed", () => {
     const dir = createProject({
       "tsconfig.json": { files: [] },
       "tsconfig.app.json": { include: ["src/**/*"], compilerOptions },
       "src/greeting.marko": greeting,
     });
     const file = path.join(dir, "src/greeting.marko");
-    const added = path.join(dir, "src/added.marko");
     const root = getTSProject(file);
     assert.equal(getTSProject(file), root);
 
@@ -120,14 +128,27 @@ describe("a tsconfig with project references", () => {
         references: [{ path: "./tsconfig.app.json" }],
       }),
     );
-    // As the server does when told of either change.
+    // As the server does when told of the change.
     Project.clearCaches();
     const app = getTSProject(file);
     assert.equal(app.service.getProgram()!.getCompilerOptions().strict, true);
-    assert.equal(getTSProject(file), app);
-    assert.notEqual(getTSProject(added), app);
+  });
+
+  it("sees a file that was added", () => {
+    const dir = createProject({
+      "tsconfig.json": {
+        files: [],
+        references: [{ path: "./tsconfig.app.json" }],
+      },
+      "tsconfig.app.json": { include: ["src/**/*"], compilerOptions },
+      "src/greeting.marko": greeting,
+    });
+    const file = path.join(dir, "src/greeting.marko");
+    const added = path.join(dir, "src/added.marko");
+    assert.notEqual(getTSProject(added), getTSProject(file));
 
     fs.writeFileSync(added, greeting);
+    // As the server does when told of the new file.
     Project.clearCaches();
     assert.equal(getTSProject(added), getTSProject(file));
   });
