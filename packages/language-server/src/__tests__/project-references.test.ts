@@ -23,6 +23,7 @@ const compilerOptions = {
   strict: true,
   target: "ESNext",
 };
+
 const greeting = `export interface Input {
   name: string;
 }
