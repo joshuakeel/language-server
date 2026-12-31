@@ -50,7 +50,10 @@ function extractDocumentSymbols({
         name,
         detail: name === tagName ? undefined : tagName,
         kind,
-        range: parsed.locationAt(node),
+        range: parsed.locationAt({
+          start: node.start,
+          end: Math.min(node.end, parsed.code.length),
+        }),
         selectionRange: parsed.locationAt(nameRange),
         children: visit(node.body),
       });

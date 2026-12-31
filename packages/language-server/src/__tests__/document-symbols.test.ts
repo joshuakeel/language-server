@@ -102,4 +102,38 @@ describe("a document's outline", () => {
       documents.doClose({ textDocument: { uri } });
     }
   });
+
+  it("ends an unclosed tag at the end of the document", async () => {
+    const uri = URI.file(
+      path.join(__dirname, "fixtures", "script", "__unclosed.marko"),
+    ).toString();
+    const text = `<div>
+  <p
+`;
+    documents.doOpen({
+      textDocument: { uri, languageId: "marko", version: 1, text },
+    });
+    const doc = documents.get(uri)!;
+    try {
+      const ends = (symbols: DocumentSymbol[] = []): unknown[] =>
+        symbols.map(({ name, range, children }) => [
+          name,
+          range.end,
+          ...ends(children),
+        ]);
+      const end = doc.positionAt(text.length);
+      assert.deepEqual(
+        ends(
+          (await MarkoLanguageService.findDocumentSymbols(
+            doc,
+            { textDocument: { uri } },
+            CancellationToken.None,
+          )) as DocumentSymbol[],
+        ),
+        [["div", end, ["p", end]]],
+      );
+    } finally {
+      documents.doClose({ textDocument: { uri } });
+    }
+  });
 });
